@@ -1,0 +1,189 @@
+Leuan's Difficulty - Unofficial Repair Test 20
+
+Original concept and source code: Leuan
+Compatibility repair: FraNerd / Sárvok
+
+Purpose
+This build is a diagnostic compatibility repair. It is not an official update
+and should not be published as a replacement for the author's release.
+
+Changes in test1
+- Removed the unused System.Media import from Ambushes.
+- Removed the Windows-only System.Media achievement sound.
+- Disabled direct Steamworks compilation dependencies temporarily.
+- Initialized the achievement localization system.
+- Added a missing delayed pipe reload method.
+- Removed the MapTab requirement that could block the entire Update loop.
+- Corrected the JUNGLE_EXPLORER achievement ID.
+- Corrected the unreachable 40-day starvation achievement condition.
+- Added a null guard when loading achievement data.
+- Removed the accidental Visual Studio cache file from the package.
+
+Changes in test2
+- Removed the obsolete `using ModAPI;` directive. The current ModLoader does
+  not expose that namespace to the source compiler; the `Mod` base class is
+  expected to be available globally, as in current `.ghmod` projects.
+
+Changes in test3
+- Added a safe in-memory fallback when `menu_data.json` is empty, invalid or
+  cannot be reconstructed by Unity JsonUtility.
+- Normalized missing category/item lists and text fields to prevent the menu
+  from stopping after drawing only the LJO ENGINEERING title.
+- Preserved an existing invalid JSON file instead of deleting user data.
+
+Changes in test4
+- Moved the piping construction instructions from Update to OnGUI, fixing
+  Unity's "You can only call GUI functions from inside OnGUI" exception.
+- Separated dirty-water proximity/input detection from its OnGUI message, so
+  that interaction cannot trigger the same GUI exception later.
+- Kept the mouse cursor unlocked and visible every frame while the F6 menu is
+  open, because Green Hell may restore the gameplay cursor after opening it.
+
+Changes in test5
+- Prevented the bodily-needs drain system from also handling O while the water
+  pipe placement mode is active. Both systems originally used the same key.
+- Normalized old save data lists, including activePipes, after loading.
+- Made pipe consumption transactional: all required blowpipes must be found in
+  the actual backpack list before any item is removed.
+- Added precise construction logs for start point, distance/cost, inventory
+  mismatch, successful construction and caught confirmation exceptions.
+
+Changes in test6
+- Replaced the permanent single LineRenderer with procedural three-dimensional
+  bamboo segments generated entirely at runtime.
+- Added darker bamboo nodes and a small procedural grain texture without
+  requiring external model or texture files.
+- Disabled and removed all generated colliders so the visual cannot block or
+  push players and objects.
+- Recreates the complete procedural visual after loading a save and hides the
+  complete visual root when pipe camouflage is applied.
+- Retained a thicker LineRenderer fallback if procedural creation fails.
+
+Changes in test7
+- Reduced the procedural bamboo body from 15 cm to 9 cm in diameter.
+- Reduced node diameter from 18 cm to 11 cm.
+- Reduced the fallback line width to match the thinner procedural visual.
+
+Changes in test8
+- Reduced bamboo body diameter from 9 cm to 6 cm and node diameter from 11 cm
+  to approximately 7.6 cm.
+- Detects water at either endpoint and automatically makes the wet endpoint the
+  source, so construction order no longer matters.
+- Enlarged and strengthened shallow-water collider/name detection.
+- Captures water state while placing the first point and persists confirmed
+  water-source state in the mod save instead of relying on reload detection.
+- Added compatibility normalization and water diagnostics for existing pipes.
+
+Changes in test9
+- Added procedural vertical bamboo supports approximately every 2.5 metres.
+- Each support raycasts downward to terrain or rock and adds a small crosspiece
+  beneath the aqueduct.
+- Ground detection ignores water surfaces, the player, backpack items and the
+  generated aqueduct itself.
+- Supports have no collision, are limited to 8 metres in height, reload with
+  existing pipes and are hidden together with camouflaged pipes.
+
+Changes in test10
+- Reduced node diameter from approximately 7.6 cm to 6.6 cm, only slightly
+  wider than the 6 cm bamboo body.
+- Reduced node length from 7 cm to 3 cm.
+- Reused the procedural bamboo grain on nodes and changed their tint from a
+  dark solid brown to a subtle natural bamboo shade.
+- Removed metallic response and reduced material smoothness to avoid the
+  plastic appearance under jungle lighting.
+
+Changes in test11
+- Made I context-sensitive: it changes the language only while the achievement
+  interface is open; otherwise it remains available for drainage removal.
+- Prevented BodilyNeedsSystem from also handling I while the achievement
+  interface is open.
+- Fixed drainage removal so both smell-particle emitters belonging to a drain
+  are destroyed without misaligning the emitters of later drains.
+- Normalized an absent drainage list when loading older or incomplete saves.
+
+Changes in test12
+- Replaced index-based drain-smell removal with endpoint-based removal, fixing
+  the inconsistent emitter order between newly created and reloaded drains.
+- Added cleanup for orphan DrainSmell emitters left by earlier test builds.
+- Added aqueduct removal with I, selecting the nearest pipe along its complete
+  segment instead of requiring the player to stand near an endpoint.
+- Aqueduct deletion now removes its visual, water particles, runtime data and
+  persisted save entry.
+
+Changes in test13
+- Implemented the first functional Volta Lamp prototype from the Electricity
+  category. The prototype is intentionally free during visual testing.
+- Placement uses O, Escape cancels, and I removes the nearest lamp.
+- Lamps are stored in the mod save and reconstructed after loading.
+- The lamp switches automatically from the Green Hell day/night clock.
+- Native Green Hell meshes and materials are reused when safe mesh-only copies
+  can be found; procedural parts provide a non-blocking visual fallback.
+
+Changes in test14
+- Replaced broad mesh-name matching with exact Green Hell ItemID filtering.
+- The post now searches only Long_Stick and the battery shells only Can_small.
+- The largest rendered mesh belonging to each exact native item is selected.
+- Added logs containing the exact source object and mesh names used by the lamp.
+
+Changes in test15
+- Excluded shadow-caster, collider, collision and LOD helper meshes from native
+  item visual selection.
+- Native mesh placement now compensates for bounds.center, keeping the visible
+  model centered on the intended lamp part position.
+- Extended diagnostic logs with the selected mesh center and calculated scale.
+
+Changes in test16
+- Native item selection now gives highest priority to LOD0, the primary
+  high-quality visible mesh.
+- LOD1, LOD2, shadow-caster and collision helper meshes remain excluded.
+- Removed repeated per-candidate rejection logs while retaining the single
+  exact selected object and mesh diagnostic.
+
+Changes in test17
+- Rebuilt the lamp frame around two exact native Long_Stick LOD0 models.
+- Expanded the battery from two to four exact native Can_small models.
+- Added three predictable metal crossbars and two sets of rope bindings.
+- Preserved the complete test16 lamp head and point-light configuration to
+  isolate structural visual testing from lighting changes.
+- Construction remains free until the redesigned frame is visually approved.
+
+Changes in test18
+- Reduced the distance between both Long_Stick posts and tightened the vertical
+  spacing between all four Can_small battery cells.
+- Replaced all procedural iron bars with three exact native metal_armor_part
+  models (Metal Armor Cast).
+- Replaced the procedural binding rings with two exact native Rope models.
+- Preserved the complete test16 lamp head and lighting configuration.
+
+Changes in test19
+- Removed both native Rope visuals from the lamp frame.
+- Tightened the two Long_Stick posts from 40 cm to 30 cm total separation.
+- Tightened the four Can_small cells to 17 cm vertical spacing.
+- Added a one-time runtime diagnostic for ItemIDs, item objects and global mesh
+  names containing both metal and armor, to identify Metal Armor Cast safely.
+
+Changes in test20
+- Tightened the Long_Stick posts to 24 cm total center separation.
+- Joined the four Can_small cells at 11.5 cm vertical center spacing.
+- Temporarily removed the three unresolved metal_armor_part visuals.
+- Extended Metal Armor diagnostics to enumerate every matching Enums.ItemID,
+  including IDs whose item meshes are not currently loaded.
+- Added three exact native metal_blade visuals between the four cans as a
+  temporary replacement while the Metal Armor Cast mesh remains unresolved.
+
+Changes in test21
+- Replaced only the four battery meshes from Can_small to Can_small_open,
+  preserving their test20 positions, rotations and scale.
+- Added an in-memory fallback for the missing BuildMenu pila.png icon. The
+  Volta Lamp item now displays a small code-generated lamp/battery symbol
+  without requiring an external PNG file.
+- Preserved the posts, lamp head, light settings and all remaining geometry.
+
+Test order
+1. Confirm that GreenHellModLoader compiles and starts the mod.
+2. If compilation still fails, copy the first compiler error exactly.
+3. If it starts, open F10 and look for "RealisticMod: Ejecutado Correctamente".
+
+Known temporary limitation
+Steam achievement synchronization and the Windows notification sound are
+disabled in this test build. The mod's custom achievement system remains.

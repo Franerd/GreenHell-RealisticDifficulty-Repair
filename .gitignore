@@ -1,0 +1,16 @@
+# Green Hell / ModLoader runtime files
+*.log
+*.sav
+*.sav.png
+
+# Local build and editor files
+.vs/
+.vscode/
+bin/
+obj/
+*.user
+*.tmp
+
+# Operating system files
+Thumbs.db
+.DS_Store
