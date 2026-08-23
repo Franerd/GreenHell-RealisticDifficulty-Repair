@@ -108,8 +108,8 @@ public class RealisticDifficultyMenu : MonoBehaviour
             string lang = PlayerPrefs.GetString("Language", "English");
             string titulo = (lang == "Spanish") ? "DIFICULTAD REALISTA" : "REALISTIC DIFFICULTY";
             string desc = (lang == "Spanish")
-                ? "La experiencia definitiva de supervivencia de Leuan. Emboscadas dinámicas, estrés geográfico y sistema de logros avanzado."
-                : "Leuan's ultimate survival experience. Dynamic ambushes, geographic stress, and advanced achievement system.";
+                ? "La experiencia definitiva de supervivencia de Leuan. Emboscadas dinámicas, estrés geográfico y ecosistema reactivo."
+                : "Leuan's ultimate survival experience. Dynamic ambushes, geographic stress, and a reactive ecosystem.";
 
             // Dibujado en la zona lateral derecha
             GUI.Label(new Rect(Screen.width * 0.62f, Screen.height * 0.32f, 400, 50), titulo, titleStyle);

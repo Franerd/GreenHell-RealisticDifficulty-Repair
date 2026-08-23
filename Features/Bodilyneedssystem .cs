@@ -12,8 +12,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using AIs;
+using HarmonyLib;
 using UnityEngine;
 
 public class BodilyNeedsSystem : MonoBehaviour
@@ -24,8 +24,6 @@ public class BodilyNeedsSystem : MonoBehaviour
     private const string PEE_SOUND_FILENAME = "pee.wav";
     private const string POOP_SOUND_FILENAME = "poop.wav";
 
-    private bool hasUnlockedPeeStarter = false;
-    private int poopCount = 0;
 
     private const float POOP_BLACKOUT_DURATION = 7f;
     private const float FADE_SPEED = 2.5f;
@@ -44,14 +42,14 @@ public class BodilyNeedsSystem : MonoBehaviour
     private float poopUrge = 0f; // 0-100
     private const float PEE_FILL_TIME = 1500f; // 1500 segundos para llegar a 100
     private const float POOP_FILL_TIME = 3000f; // 3000 segundos para llegar a 100
-    private const float PEE_SHOW_THRESHOLD = 69f;
-    private const float POOP_SHOW_THRESHOLD = 69f;
+    private const float PEE_PRODUCTION_DURATION = 1800f;
+    private const float POOP_PRODUCTION_DURATION = 3600f;
     private const float PEE_MIN_TO_USE = 30f;
     private const float POOP_MIN_TO_USE = 10f;
 
-    private static readonly string SAVE_PATH = Path.Combine(
+    private static readonly string SAVE_FOLDER = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "RealisticMod", "assets", "necessities.json");
+        "RealisticMod", "necessities");
 
     private static readonly Vector3[] KIDNAP_LOCATIONS = new Vector3[]
     {
@@ -76,10 +74,15 @@ public class BodilyNeedsSystem : MonoBehaviour
     [Serializable]
     public class NecessitiesSave
     {
+        public float peeUrge = 0f;
+        public float poopUrge = 0f;
+        public float peeProductionSeconds = 0f;
+        public float poopProductionSeconds = 0f;
         public List<DrainData> drains = new List<DrainData>();
     }
 
     private NecessitiesSave saveData = new NecessitiesSave();
+    private string currentSavePath = null;
 
     // =====================================================
     // ESTADO RUNTIME
@@ -87,6 +90,8 @@ public class BodilyNeedsSystem : MonoBehaviour
     private bool isBusy = false;
     private float blackoutAlpha = 0f;
     private Texture2D blackTex;
+    private GUIStyle needBarStyle;
+    private GUIStyle needPercentageStyle;
 
     private AudioClip peeSoundClip;
     private AudioClip poopSoundClip;
@@ -95,6 +100,11 @@ public class BodilyNeedsSystem : MonoBehaviour
 
     private ParticleSystem peeParticles;
     private Coroutine peeCoroutine;
+    private Coroutine poopCoroutine;
+    private float peeOriginalPitch;
+    private float poopOriginalPitch;
+    private bool playerLockedByNeeds;
+    private bool isGameplaySessionActive;
 
     // Mensaje en pantalla
     private string kidnapMessage = "";
@@ -124,13 +134,16 @@ public class BodilyNeedsSystem : MonoBehaviour
         playerCamera = Camera.main != null ? Camera.main : FindObjectOfType<Camera>();
 
         StartCoroutine(LoadSounds());
-        LoadFromDisk();
-        RespawnDrainSmells();
+        // Os dados são carregados somente quando o jogo informa SP/MP e slot.
     }
 
     void Update()
     {
-        if (Player.Get() == null) return;
+        if (Player.Get() == null)
+        {
+            isGameplaySessionActive = false;
+            return;
+        }
 
         if (kidnapMessageTimer > 0f)
             kidnapMessageTimer -= Time.deltaTime;
@@ -148,31 +161,37 @@ public class BodilyNeedsSystem : MonoBehaviour
             return;
         }
 
-        peeUrge = Mathf.Min(100f, peeUrge + (100f / PEE_FILL_TIME) * Time.deltaTime);
-        poopUrge = Mathf.Min(100f, poopUrge + (100f / POOP_FILL_TIME) * Time.deltaTime);
+        if (saveData.peeProductionSeconds > 0f)
+        {
+            peeUrge = Mathf.Min(100f, peeUrge + (100f / PEE_FILL_TIME) * Time.deltaTime);
+            saveData.peeProductionSeconds = Mathf.Max(0f, saveData.peeProductionSeconds - Time.deltaTime);
+        }
+        if (saveData.poopProductionSeconds > 0f)
+        {
+            poopUrge = Mathf.Min(100f, poopUrge + (100f / POOP_FILL_TIME) * Time.deltaTime);
+            saveData.poopProductionSeconds = Mathf.Max(0f, saveData.poopProductionSeconds - Time.deltaTime);
+        }
 
-        if (isBusy) return;
+        // O cancelamento precisa ser processado antes de bloquear novas ações.
+        if (peeCoroutine != null && Input.GetKeyDown(KeyCode.X))
+        {
+            CancelPee("cancelada pelo jogador");
+            return;
+        }
+
+        if (isBusy || IsGameplayInputBlocked()) return;
 
         if (Input.GetKeyDown(KeyCode.X))
         {
-            if (peeCoroutine != null)
-            {
-                StopCoroutine(peeCoroutine);
-                StopPeeParticles();
-                LockPlayer(false);
-                isBusy = false;
-                peeCoroutine = null;
-            }
-            else
-            {
-                peeCoroutine = StartCoroutine(DoPee());
-            }
+            if (peeUrge < PEE_MIN_TO_USE) return;
+            peeCoroutine = StartCoroutine(DoPee());
             return;
         }
 
         if (Input.GetKeyDown(KeyCode.K))
         {
-            StartCoroutine(DoPoop());
+            if (poopUrge < POOP_MIN_TO_USE) return;
+            poopCoroutine = StartCoroutine(DoPoop());
             return;
         }
 
@@ -189,10 +208,6 @@ public class BodilyNeedsSystem : MonoBehaviour
 
         if (Input.GetKeyDown(KeyCode.I))
         {
-            // La interfaz de logros utiliza I para cambiar de idioma.
-            // No intentar destruir construcciones mientras esa interfaz esté abierta.
-            if (AchievementsUI.IsOpen) return;
-
             LJO_VoltaLamp lamps = FindObjectOfType<LJO_VoltaLamp>();
             if (lamps != null && lamps.TryDestroyNearbyLamp()) return;
 
@@ -245,47 +260,54 @@ public class BodilyNeedsSystem : MonoBehaviour
             GUI.Label(new Rect(0, 40, Screen.width, 30), msg, style);
         }
 
-        // Barra pipi (arriba derecha)
-        if (peeUrge >= PEE_SHOW_THRESHOLD)
+        // Indicadores permanentes e discretos durante o jogo normal.
+        if (IsGameplayHudVisible())
         {
-            float barW = 160f, barH = 16f;
-            float x = Screen.width - barW - 20f;
-            float y = 20f;
+            DrawNeedBar("URINA", peeUrge, 22f);
+            DrawNeedBar("FEZES", poopUrge, 46f);
+        }
+    }
 
-            // Fondo gris semitransparente
-            GUI.color = new Color(0.2f, 0.2f, 0.2f, 0.7f);
-            GUI.DrawTexture(new Rect(x, y, barW, barH), blackTex);
+    private void DrawNeedBar(string label, float value, float y)
+    {
+        float barW = 180f;
+        float barH = 16f;
+        float x = Screen.width - barW - 20f;
+        float normalized = Mathf.Clamp01(value / 100f);
+        Color fillColor = new Color(1f, 1f, 1f, 0.42f);
+        if (value >= 85f) fillColor = new Color(0.82f, 0.04f, 0.035f, 0.68f);
+        else if (value >= 60f) fillColor = new Color(0.95f, 0.18f, 0.14f, 0.55f);
 
-            // Relleno amarillo según %
-            GUI.color = new Color(0.95f, 0.88f, 0.05f, 1f);
-            GUI.DrawTexture(new Rect(x, y, barW * (peeUrge / 100f), barH), blackTex);
-
-            GUI.color = Color.white;
-            GUIStyle s = new GUIStyle(GUI.skin.label) { fontSize = 11, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
-            s.normal.textColor = Color.white;
-            GUI.Label(new Rect(x + 4f, y, barW, barH), "Pee " + Mathf.RoundToInt(peeUrge) + "%", s);
+        // Contorno e trilho inspirados nas barras nativas de condição.
+        GUI.color = new Color(0f, 0f, 0f, 0.42f);
+        GUI.DrawTexture(new Rect(x, y, barW, barH), Texture2D.whiteTexture);
+        GUI.color = new Color(0.08f, 0.08f, 0.08f, 0.24f);
+        GUI.DrawTexture(new Rect(x + 1f, y + 1f, barW - 2f, barH - 2f), Texture2D.whiteTexture);
+        if (normalized > 0f)
+        {
+            GUI.color = fillColor;
+            GUI.DrawTexture(new Rect(x + 2f, y + 2f, (barW - 4f) * normalized, barH - 4f), Texture2D.whiteTexture);
         }
 
-        // Barra caca
-        if (poopUrge >= POOP_SHOW_THRESHOLD)
+        GUI.color = Color.white;
+        if (needBarStyle == null)
         {
-            float barW = 160f, barH = 16f;
-            float x = Screen.width - barW - 20f;
-            float y = 42f;
-
-            // Fondo gris semitransparente
-            GUI.color = new Color(0.2f, 0.2f, 0.2f, 0.7f);
-            GUI.DrawTexture(new Rect(x, y, barW, barH), blackTex);
-
-            // Relleno marrón según %
-            GUI.color = new Color(0.42f, 0.22f, 0.06f, 1f);
-            GUI.DrawTexture(new Rect(x, y, barW * (poopUrge / 100f), barH), blackTex);
-
-            GUI.color = Color.white;
-            GUIStyle s = new GUIStyle(GUI.skin.label) { fontSize = 11, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
-            s.normal.textColor = Color.white;
-            GUI.Label(new Rect(x + 4f, y, barW, barH), "Poop " + Mathf.RoundToInt(poopUrge) + "%", s);
+            needBarStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 10,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft
+            };
+            needBarStyle.normal.textColor = Color.white;
+            needPercentageStyle = new GUIStyle(needBarStyle) { alignment = TextAnchor.MiddleRight };
         }
+        string percentage = Mathf.RoundToInt(value) + "%";
+        GUI.color = new Color(0f, 0f, 0f, 0.62f);
+        GUI.Label(new Rect(x + 6f, y + 1f, barW - 10f, barH), label, needBarStyle);
+        GUI.Label(new Rect(x + 6f, y + 1f, barW - 10f, barH), percentage, needPercentageStyle);
+        GUI.color = new Color(1f, 1f, 1f, 0.78f);
+        GUI.Label(new Rect(x + 5f, y, barW - 10f, barH), label, needBarStyle);
+        GUI.Label(new Rect(x + 5f, y, barW - 10f, barH), percentage, needPercentageStyle);
     }
 
     // =====================================================
@@ -296,21 +318,29 @@ public class BodilyNeedsSystem : MonoBehaviour
     {
         string soundsPath = Path.Combine(Application.streamingAssetsPath, "Sounds");
 
-        string peeUri = "file://" + Path.Combine(soundsPath, PEE_SOUND_FILENAME).Replace("\\", "/");
-        WWW wwwPee = new WWW(peeUri);
-        yield return wwwPee;
-        if (string.IsNullOrEmpty(wwwPee.error))
-            peeSoundClip = wwwPee.GetAudioClip(false, false, AudioType.WAV);
-        else
-            Debug.LogWarning("BodilyNeedsSystem: No se pudo cargar pee: " + wwwPee.error);
+        string peePath = Path.Combine(soundsPath, PEE_SOUND_FILENAME);
+        if (File.Exists(peePath))
+        {
+            string peeUri = "file://" + peePath.Replace("\\", "/");
+            WWW wwwPee = new WWW(peeUri);
+            yield return wwwPee;
+            if (string.IsNullOrEmpty(wwwPee.error))
+                peeSoundClip = wwwPee.GetAudioClip(false, false, AudioType.WAV);
+            else
+                Debug.LogWarning("BodilyNeedsSystem: falha ao carregar pee.wav existente: " + wwwPee.error);
+        }
 
-        string poopUri = "file://" + Path.Combine(soundsPath, POOP_SOUND_FILENAME).Replace("\\", "/");
-        WWW wwwPoop = new WWW(poopUri);
-        yield return wwwPoop;
-        if (string.IsNullOrEmpty(wwwPoop.error))
-            poopSoundClip = wwwPoop.GetAudioClip(false, false, AudioType.WAV);
-        else
-            Debug.LogWarning("BodilyNeedsSystem: No se pudo cargar poop: " + wwwPoop.error);
+        string poopPath = Path.Combine(soundsPath, POOP_SOUND_FILENAME);
+        if (File.Exists(poopPath))
+        {
+            string poopUri = "file://" + poopPath.Replace("\\", "/");
+            WWW wwwPoop = new WWW(poopUri);
+            yield return wwwPoop;
+            if (string.IsNullOrEmpty(wwwPoop.error))
+                poopSoundClip = wwwPoop.GetAudioClip(false, false, AudioType.WAV);
+            else
+                Debug.LogWarning("BodilyNeedsSystem: falha ao carregar poop.wav existente: " + wwwPoop.error);
+        }
 
         Debug.Log("BodilyNeedsSystem: Sonidos listos. Pee=" + (peeSoundClip != null) +
                   " Poop=" + (poopSoundClip != null));
@@ -326,8 +356,8 @@ public class BodilyNeedsSystem : MonoBehaviour
         {
             Player p = Player.Get();
             if (p == null) return;
-            if (locked) { p.BlockMoves(); }
-            else { p.UnblockMoves(); p.UnblockRotation(); }
+            if (locked) { p.BlockMoves(); playerLockedByNeeds = true; }
+            else { p.UnblockMoves(); p.UnblockRotation(); playerLockedByNeeds = false; }
         }
         catch (Exception e) { Debug.LogWarning("BodilyNeedsSystem: LockPlayer: " + e.Message); }
     }
@@ -519,21 +549,17 @@ public class BodilyNeedsSystem : MonoBehaviour
     {
         if (peeUrge < PEE_MIN_TO_USE) { isBusy = false; peeCoroutine = null; yield break; }
         isBusy = true;
+        peeOriginalPitch = GetCameraPitch();
 
         LockPlayer(true);
 
-        yield return StartCoroutine(RotateCameraTo(PEE_LOOK_CENTER_ANGLE, CAM_ANIM_SPEED));
+        yield return StartCoroutine(RotateCameraTo(peeOriginalPitch, CAM_ANIM_SPEED));
         yield return new WaitForSeconds(0.15f);
         yield return StartCoroutine(RotateCameraTo(PEE_LOOK_DOWN_ANGLE, CAM_ANIM_SPEED));
         yield return new WaitForSeconds(0.2f);
 
         StartPeeParticles();
 
-        if (!hasUnlockedPeeStarter && AchievementsMod.Instance != null)
-        {
-            AchievementsMod.Instance.Unlock("PEESTARTER");
-            hasUnlockedPeeStarter = true;
-        }
 
         float waitTime = 10f;
         if (peeSoundClip != null)
@@ -546,12 +572,14 @@ public class BodilyNeedsSystem : MonoBehaviour
         yield return new WaitForSeconds(waitTime);
 
         StopPeeParticles();
-        yield return StartCoroutine(RotateCameraTo(PEE_LOOK_CENTER_ANGLE, CAM_ANIM_SPEED));
+        yield return StartCoroutine(RotateCameraTo(peeOriginalPitch, CAM_ANIM_SPEED));
 
         LockPlayer(false);
         peeUrge = 0f;
+        SaveToDisk();
         isBusy = false;
         peeCoroutine = null;
+        Debug.Log("BodilyNeedsSystem: urina concluída; necessidade zerada.");
     }
 
     // =====================================================
@@ -560,8 +588,9 @@ public class BodilyNeedsSystem : MonoBehaviour
 
     private IEnumerator DoPoop()
     {
-        if (poopUrge < POOP_MIN_TO_USE) { isBusy = false; yield break; }
+        if (poopUrge < POOP_MIN_TO_USE) { isBusy = false; poopCoroutine = null; yield break; }
         isBusy = true;
+        poopOriginalPitch = GetCameraPitch();
         LockPlayer(true);
 
         yield return StartCoroutine(RotateCameraTo(POOP_LOOK_DOWN_ANGLE, CAM_ANIM_SPEED));
@@ -580,9 +609,13 @@ public class BodilyNeedsSystem : MonoBehaviour
         {
             Debug.Log("BodilyNeedsSystem: Drenaje cercano. Zona segura.");
             yield return StartCoroutine(FadeBlack(1f, 0f));
-            yield return StartCoroutine(RotateCameraTo(PEE_LOOK_CENTER_ANGLE, CAM_ANIM_SPEED * 0.5f));
+            yield return StartCoroutine(RotateCameraTo(poopOriginalPitch, CAM_ANIM_SPEED * 0.5f));
             LockPlayer(false);
+            poopUrge = 0f;
+            SaveToDisk();
             isBusy = false;
+            poopCoroutine = null;
+            Debug.Log("BodilyNeedsSystem: defecação segura concluída; necessidade zerada.");
             yield break;
         }
 
@@ -603,14 +636,14 @@ public class BodilyNeedsSystem : MonoBehaviour
             yield return StartCoroutine(FadeBlack(1f, 0f));
         }
 
-        yield return StartCoroutine(RotateCameraTo(PEE_LOOK_CENTER_ANGLE, CAM_ANIM_SPEED * 0.5f));
+        yield return StartCoroutine(RotateCameraTo(poopOriginalPitch, CAM_ANIM_SPEED * 0.5f));
         LockPlayer(false);
         poopUrge = 0f;
-        poopCount++;
-        if (poopCount >= 101 && AchievementsMod.Instance != null)
-            AchievementsMod.Instance.Unlock("KINGOFPOOP");
+        SaveToDisk();
 
         isBusy = false;
+        poopCoroutine = null;
+        Debug.Log("BodilyNeedsSystem: defecação concluída; necessidade zerada.");
     }
 
     // =====================================================
@@ -661,8 +694,6 @@ public class BodilyNeedsSystem : MonoBehaviour
         float currentYaw = playerCamera != null ? playerCamera.transform.eulerAngles.y : 0f;
         yield return StartCoroutine(RotateCameraYawTo(currentYaw + 90f, CAM_ANIM_SPEED));
 
-        if (AchievementsMod.Instance != null && !AchievementsMod.Instance.AllAchievements.Any(a => a.ID == "POOPPHANTOM" && a.Unlocked))
-            AchievementsMod.Instance.Unlock("POOPPHANTOM");
 
         yield return new WaitForSeconds(1f);
     }
@@ -716,8 +747,6 @@ public class BodilyNeedsSystem : MonoBehaviour
         float currentYaw = playerCamera != null ? playerCamera.transform.eulerAngles.y : 0f;
         yield return StartCoroutine(RotateCameraYawTo(currentYaw + 90f, CAM_ANIM_SPEED));
 
-        if (AchievementsMod.Instance != null && !AchievementsMod.Instance.AllAchievements.Any(a => a.ID == "POOPPHANTOM" && a.Unlocked))
-            AchievementsMod.Instance.Unlock("POOPPHANTOM");
 
         yield return new WaitForSeconds(1f);
     }
@@ -894,11 +923,14 @@ public class BodilyNeedsSystem : MonoBehaviour
 
     private void SaveToDisk()
     {
+        if (string.IsNullOrEmpty(currentSavePath)) return;
         try
         {
-            string dir = Path.GetDirectoryName(SAVE_PATH);
+            saveData.peeUrge = peeUrge;
+            saveData.poopUrge = poopUrge;
+            string dir = Path.GetDirectoryName(currentSavePath);
             if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllText(SAVE_PATH, JsonUtility.ToJson(saveData, true));
+            File.WriteAllText(currentSavePath, JsonUtility.ToJson(saveData, true));
         }
         catch (Exception e) { Debug.LogError("BodilyNeedsSystem: SaveToDisk: " + e.Message); }
     }
@@ -907,20 +939,141 @@ public class BodilyNeedsSystem : MonoBehaviour
     {
         try
         {
-            if (!File.Exists(SAVE_PATH)) { saveData = new NecessitiesSave(); return; }
-            saveData = JsonUtility.FromJson<NecessitiesSave>(File.ReadAllText(SAVE_PATH));
-            if (saveData == null) saveData = new NecessitiesSave();
+            if (string.IsNullOrEmpty(currentSavePath) || !File.Exists(currentSavePath))
+            {
+                saveData = new NecessitiesSave();
+                peeUrge = 0f;
+                poopUrge = 0f;
+                return;
+            }
+            string json = File.ReadAllText(currentSavePath);
+            if (string.IsNullOrWhiteSpace(json)) throw new InvalidDataException("JSON vazio.");
+            saveData = JsonUtility.FromJson<NecessitiesSave>(json);
+            if (saveData == null) throw new InvalidDataException("JSON não produziu dados válidos.");
             if (saveData.drains == null) saveData.drains = new List<DrainData>();
+            peeUrge = Mathf.Clamp(saveData.peeUrge, 0f, 100f);
+            poopUrge = Mathf.Clamp(saveData.poopUrge, 0f, 100f);
+            saveData.peeProductionSeconds = Mathf.Max(0f, saveData.peeProductionSeconds);
+            saveData.poopProductionSeconds = Mathf.Max(0f, saveData.poopProductionSeconds);
             Debug.Log("BodilyNeedsSystem: Drenajes cargados: " + saveData.drains.Count);
         }
         catch (Exception e)
         {
+            SaveSystem.PreserveCorruptFile(currentSavePath);
             Debug.LogError("BodilyNeedsSystem: LoadFromDisk: " + e.Message);
             saveData = new NecessitiesSave();
+            peeUrge = 0f;
+            poopUrge = 0f;
         }
     }
 
+    private bool IsGameplayInputBlocked()
+    {
+        return LJO_BuildMenu.IsMenuOpen || Cursor.visible;
+    }
+
+    private bool IsGameplayHudVisible()
+    {
+        if (!isGameplaySessionActive || Player.Get() == null || MainLevel.Instance == null) return false;
+        if (string.IsNullOrEmpty(SaveGame.s_MainSaveName)) return false;
+        if (blackoutAlpha > 0.01f || IsGameplayInputBlocked()) return false;
+        MainMenuManager menu = MainMenuManager.Get();
+        return menu == null || menu.GetActiveScreen() == null;
+    }
+
+    private float GetCameraPitch()
+    {
+        if (playerCamera == null) return 0f;
+        float pitch = playerCamera.transform.localEulerAngles.x;
+        return pitch > 180f ? pitch - 360f : pitch;
+    }
+
+    private void RestoreCameraPitch(float pitch)
+    {
+        if (playerCamera == null) return;
+        Vector3 e = playerCamera.transform.localEulerAngles;
+        e.x = pitch < 0f ? pitch + 360f : pitch;
+        playerCamera.transform.localEulerAngles = e;
+    }
+
+    private void CancelPee(string reason)
+    {
+        if (peeCoroutine != null) StopCoroutine(peeCoroutine);
+        StopPeeParticles();
+        RestoreCameraPitch(peeOriginalPitch);
+        LockPlayer(false);
+        blackoutAlpha = 0f;
+        isBusy = false;
+        peeCoroutine = null;
+        Debug.Log("BodilyNeedsSystem: urina " + reason + "; câmera e controles restaurados.");
+    }
+
+    private void ResetActiveAction()
+    {
+        bool wasPeeing = peeCoroutine != null;
+        bool wasPooping = poopCoroutine != null;
+        if (peeCoroutine != null) StopCoroutine(peeCoroutine);
+        if (poopCoroutine != null) StopCoroutine(poopCoroutine);
+        StopPeeParticles();
+        if (wasPeeing) RestoreCameraPitch(peeOriginalPitch);
+        else if (wasPooping) RestoreCameraPitch(poopOriginalPitch);
+        blackoutAlpha = 0f;
+        if (playerLockedByNeeds) LockPlayer(false);
+        peeCoroutine = null;
+        poopCoroutine = null;
+        isBusy = false;
+    }
+
+    void OnDisable()
+    {
+        isGameplaySessionActive = false;
+        ResetActiveAction();
+    }
+
     public void OnSave() => SaveToDisk();
+
+    public void ConfigureSaveSlot(int slot, string modePrefix)
+    {
+        currentSavePath = Path.Combine(SAVE_FOLDER, modePrefix + "_slot" + slot + ".json");
+        LoadFromDisk();
+        RespawnDrainSmells();
+        isGameplaySessionActive = true;
+        Debug.Log("BodilyNeedsSystem: save isolado configurado para " + modePrefix + " slot " + slot + ".");
+    }
+
+    private void ActivateUrineProduction()
+    {
+        saveData.peeProductionSeconds = Mathf.Max(saveData.peeProductionSeconds, PEE_PRODUCTION_DURATION);
+        SaveToDisk();
+        Debug.Log("BodilyNeedsSystem: bebida confirmada; produção de urina ativada por 30 minutos.");
+    }
+
+    private void ActivateDefecationProduction()
+    {
+        saveData.poopProductionSeconds = Mathf.Max(saveData.poopProductionSeconds, POOP_PRODUCTION_DURATION);
+        SaveToDisk();
+        Debug.Log("BodilyNeedsSystem: refeição confirmada; produção de fezes ativada por 60 minutos.");
+    }
+
+    [HarmonyPatch(typeof(EatingController), "OnDrink")]
+    private static class Patch_EatingController_OnDrink
+    {
+        private static void Postfix()
+        {
+            BodilyNeedsSystem system = UnityEngine.Object.FindObjectOfType<BodilyNeedsSystem>();
+            if (system != null) system.ActivateUrineProduction();
+        }
+    }
+
+    [HarmonyPatch(typeof(EatingController), "OnEat")]
+    private static class Patch_EatingController_OnEat
+    {
+        private static void Postfix()
+        {
+            BodilyNeedsSystem system = UnityEngine.Object.FindObjectOfType<BodilyNeedsSystem>();
+            if (system != null) system.ActivateDefecationProduction();
+        }
+    }
 
     // =====================================================
     // UTILIDADES
@@ -957,7 +1110,7 @@ public class BodilyNeedsSystem : MonoBehaviour
         var sys = go.AddComponent<BodilyNeedsSystem>();
         Debug.Log("BodilyNeedsSystem: Inicializado.");
         Debug.Log("  X   = Orinar (X otra vez = cancelar)");
-        Debug.Log("  K   = Defecar (noche 95% / día 30% → secuestro o jaguar)");
+        Debug.Log("  K   = Defecar (noche 5% / día 1% → secuestro o jaguar)");
         Debug.Log("  O→O = Crear drenaje (zona segura, olor en punto final)");
         Debug.Log("  I   = Destruir drenaje cercano");
         return sys;

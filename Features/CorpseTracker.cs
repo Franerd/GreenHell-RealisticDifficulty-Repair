@@ -10,13 +10,18 @@ public class CorpseTracker : MonoBehaviour
 {
     private static CorpseTracker Instance;
     private static List<GameObject> trackedCorpses = new List<GameObject>();
+    private static HashSet<int> countedAIs = new HashSet<int>();
     private Texture2D _breezeTexture;
+    private Dictionary<int, Material[]> _originalAnimalMaterials = new Dictionary<int, Material[]>();
+    private Dictionary<int, Material[]> _glowAnimalMaterials = new Dictionary<int, Material[]>();
 
     // --- ESTADÍSTICAS PERSISTENTES ---
     public int totalKills = 0;
     public int trackingLevel = 0;
     public Dictionary<string, int> extinctionCounters = new Dictionary<string, int>();
     private int _lastDayReduced = 0;
+    private int currentSlot = -1;
+    private string currentModePrefix = "SP";
 
     // --- VARIABLES DE ACECHO ---
     private float _stationaryTimer = 0f;
@@ -26,12 +31,11 @@ public class CorpseTracker : MonoBehaviour
     private Dictionary<int, string> _aiStates = new Dictionary<int, string>();
     private float _scanTimer = 0f;
     private bool _isAcechando = false;
-    private AI _targetAI = null;
 
     private const int POPULATION_LIMIT = 50;
 
     void Awake() { Instance = this; }
-    void Start() { LoadData(); _lastPosition = Player.Get() != null ? Player.Get().transform.position : Vector3.zero; }
+    void Start() { _lastPosition = Player.Get() != null ? Player.Get().transform.position : Vector3.zero; }
 
     void Update()
     {
@@ -39,8 +43,8 @@ public class CorpseTracker : MonoBehaviour
 
         UpdatePopulationRecovery();
 
-        bool hasApexLogro = IsAchievementUnlocked("APEX_PREDATOR");
-        bool canHunt = trackingLevel >= 2 && IsAchievementUnlocked("HUNTING_INSTINCT_2");
+        bool hasApexSkill = totalKills >= 1000;
+        bool canHunt = trackingLevel >= 2;
 
         if (!canHunt)
         {
@@ -52,8 +56,8 @@ public class CorpseTracker : MonoBehaviour
         float speed = Vector3.Distance(Player.Get().transform.position, _lastPosition);
         bool isHoldingCtrl = UnityEngine.Input.GetKey(KeyCode.LeftControl);
 
-        bool movementCheck = hasApexLogro ? true : (speed < 0.01f);
-        float activationTime = hasApexLogro ? 2f : 5f;
+        bool movementCheck = hasApexSkill ? true : (speed < 0.01f);
+        float activationTime = hasApexSkill ? 2f : 5f;
 
         if (isHoldingCtrl && movementCheck)
         {
@@ -77,44 +81,8 @@ public class CorpseTracker : MonoBehaviour
                 _scanTimer = 0f;
             }
 
-            if (hasApexLogro) HandleAimbot();
         }
         else { _isAcechando = false; }
-    }
-
-    private void HandleAimbot()
-    {
-        try
-        {
-            if (UnityEngine.Input.GetMouseButton(0))
-            {
-                if (_targetAI == null || _targetAI.IsDead() || Vector3.Distance(Player.Get().transform.position, _targetAI.transform.position) > 25f)
-                {
-                    _targetAI = _nearbyAnimals.Where(a => a != null && !a.IsDead())
-                                             .OrderBy(a => Vector3.Distance(Player.Get().transform.position, a.transform.position))
-                                             .FirstOrDefault();
-                }
-
-                if (_targetAI != null)
-                {
-                    Vector3 targetPos = _targetAI.transform.position + Vector3.up * 0.5f;
-                    Vector3 targetDir = targetPos - Camera.main.transform.position;
-                    Quaternion lookRot = Quaternion.LookRotation(targetDir);
-
-                    if (Player.Get().gameObject != null)
-                    {
-                        Player.Get().transform.rotation = Quaternion.Slerp(Player.Get().transform.rotation, Quaternion.Euler(0, lookRot.eulerAngles.y, 0), Time.deltaTime * 5f);
-                    }
-                }
-            }
-            else { _targetAI = null; }
-        }
-        catch (Exception)
-        {
-            float sosX = UnityEngine.Random.Range(-20f, 20f);
-            float sosY = UnityEngine.Random.Range(-20f, 20f);
-            CursorManager.Get()?.SetCursor(CursorManager.TYPE.Normal);
-        }
     }
 
     private void UpdateAIStates()
@@ -135,14 +103,16 @@ public class CorpseTracker : MonoBehaviour
             else if (dist < 8f) // Menor a 8M hacemos que el animal sienta la presencia y huya
             {
                 if (currentState == "Fleeing") _aiStates[id] = "Alert";
-                else
+                else if (currentState != "Alert")
                 {
                     _aiStates[id] = "Alert";
-                    DamageInfo info = new DamageInfo();
-                    info.m_Damage = 0.01f;
-                    info.m_Damager = Player.Get().gameObject;
-                    info.m_Position = ai.transform.position;
-                    ai.TakeDamage(info);
+                    // Pulso único e anônimo para provocar a resposta de ameaça
+                    // que a IA nativa não oferece neste contexto.
+                    DamageInfo stimulus = new DamageInfo();
+                    stimulus.m_Damage = 0.01f;
+                    stimulus.m_Damager = null;
+                    stimulus.m_Position = ai.transform.position;
+                    ai.TakeDamage(stimulus);
                 }
             }
             else
@@ -173,9 +143,26 @@ public class CorpseTracker : MonoBehaviour
         AIManager aiManager = AIManager.Get();
         if (aiManager == null || aiManager.m_ActiveAIs == null) return;
 
+        Vector3 playerPos = Player.Get().transform.position;
+        for (int i = _nearbyAnimals.Count - 1; i >= 0; i--)
+        {
+            AI existing = _nearbyAnimals[i];
+            if (existing == null || existing.IsDead() || Vector3.Distance(playerPos, existing.transform.position) > 25f)
+            {
+                if (existing != null) ApplyAnimalGlow(existing, false);
+                if (existing != null)
+                {
+                    int existingId = existing.gameObject.GetInstanceID();
+                    _aiStates.Remove(existingId);
+                    _assignedGenders.Remove(existingId);
+                }
+                _nearbyAnimals.RemoveAt(i);
+            }
+        }
+
         foreach (AI ai in aiManager.m_ActiveAIs)
         {
-            if (ai != null && !ai.IsDead() && Vector3.Distance(Player.Get().transform.position, ai.transform.position) <= 25f)
+            if (ai != null && !ai.IsDead() && Vector3.Distance(playerPos, ai.transform.position) <= 25f)
             {
                 int id = ai.gameObject.GetInstanceID();
                 if (!_nearbyAnimals.Contains(ai))
@@ -207,11 +194,32 @@ public class CorpseTracker : MonoBehaviour
     private void ApplyAnimalGlow(AI ai, bool active)
     {
         if (ai == null || ai.m_Renderer == null) return;
-        SetLayerRecursive(ai.gameObject, active ? 14 : LayerMask.NameToLayer("AI"));
-        foreach (Material mat in ai.m_Renderer.materials)
+        int id = ai.gameObject.GetInstanceID();
+        if (active)
         {
-            if (active) { mat.EnableKeyword("_EMISSION"); mat.SetColor("_EmissionColor", Color.red * 0.6f); }
-            else { mat.SetColor("_EmissionColor", Color.black); mat.DisableKeyword("_EMISSION"); }
+            if (_glowAnimalMaterials.ContainsKey(id)) return;
+            Material[] originals = ai.m_Renderer.sharedMaterials;
+            Material[] glow = new Material[originals.Length];
+            for (int i = 0; i < originals.Length; i++)
+            {
+                if (originals[i] == null) continue;
+                glow[i] = new Material(originals[i]);
+                glow[i].EnableKeyword("_EMISSION");
+                if (glow[i].HasProperty("_EmissionColor")) glow[i].SetColor("_EmissionColor", Color.red * 0.6f);
+            }
+            _originalAnimalMaterials[id] = originals;
+            _glowAnimalMaterials[id] = glow;
+            ai.m_Renderer.sharedMaterials = glow;
+        }
+        else
+        {
+            Material[] originals;
+            if (_originalAnimalMaterials.TryGetValue(id, out originals)) ai.m_Renderer.sharedMaterials = originals;
+            Material[] glow;
+            if (_glowAnimalMaterials.TryGetValue(id, out glow))
+                foreach (Material mat in glow) if (mat != null) Destroy(mat);
+            _originalAnimalMaterials.Remove(id);
+            _glowAnimalMaterials.Remove(id);
         }
     }
 
@@ -219,16 +227,13 @@ public class CorpseTracker : MonoBehaviour
     {
         _isAcechando = false;
         foreach (AI ai in _nearbyAnimals) if (ai != null) ApplyAnimalGlow(ai, false);
+        foreach (Material[] materials in _glowAnimalMaterials.Values)
+            foreach (Material mat in materials) if (mat != null) Destroy(mat);
+        _originalAnimalMaterials.Clear();
+        _glowAnimalMaterials.Clear();
         _nearbyAnimals.Clear();
         _aiStates.Clear();
-        _targetAI = null;
-    }
-
-    private void SetLayerRecursive(GameObject obj, int layer)
-    {
-        if (obj == null) return;
-        obj.layer = layer;
-        foreach (Transform child in obj.transform) SetLayerRecursive(child.gameObject, layer);
+        _assignedGenders.Clear();
     }
 
     private void UpdateLevels()
@@ -237,33 +242,41 @@ public class CorpseTracker : MonoBehaviour
         if (totalKills >= 50) trackingLevel = 2;
         if (totalKills >= 100) trackingLevel = 3;
 
-        if (AchievementsMod.Instance != null)
-        {
-            if (trackingLevel >= 1) AchievementsMod.Instance.Unlock("HUNTING_INSTINCT");
-            if (totalKills >= 20) AchievementsMod.Instance.Unlock("HUNTER_MASTER");
-
-            if (trackingLevel >= 2) AchievementsMod.Instance.Unlock("HUNTING_INSTINCT_2");
-            if (totalKills >= 50) AchievementsMod.Instance.Unlock("MID_HUNTER");
-
-            if (totalKills >= 100) { AchievementsMod.Instance.Unlock("HUNTING_INSTINCT_3"); AchievementsMod.Instance.Unlock("GREAT_HUNTER"); }
-            if (totalKills >= 1000) AchievementsMod.Instance.Unlock("APEX_PREDATOR");
-        }
         SaveData();
     }
 
     private string GetSaveFilePath()
     {
-        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RealisticMod", "saves");
+        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RealisticMod", "trackers");
         if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
-        string prefix = MainMenuChooseMode.s_DisplayMode == MainMenuChooseMode.MainMenuChooseModeType.Multiplayer ? "MPSlot" : "SPSlot";
-        string fileName = SaveGame.s_MainSaveName;
-        string slotNum = "0";
-        if (!string.IsNullOrEmpty(fileName)) foreach (char c in fileName) if (char.IsDigit(c)) { slotNum = c.ToString(); break; }
-        return Path.Combine(folder, $"{prefix}{slotNum}.ini");
+        return Path.Combine(folder, currentModePrefix + "_slot" + currentSlot + ".ini");
+    }
+
+    private string GetLegacySaveFilePath()
+    {
+        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RealisticMod", "saves");
+        return Path.Combine(folder, currentModePrefix + "Slot" + currentSlot + ".ini");
+    }
+
+    private void MigrateLegacyDataIfNeeded(string isolatedPath)
+    {
+        if (File.Exists(isolatedPath)) return;
+
+        string legacyPath = GetLegacySaveFilePath();
+        if (!File.Exists(legacyPath)) return;
+
+        string legacyContents = File.ReadAllText(legacyPath);
+        if (legacyContents.IndexOf("[HunterSkill]", StringComparison.OrdinalIgnoreCase) < 0) return;
+
+        string isolatedFolder = Path.GetDirectoryName(isolatedPath);
+        if (!Directory.Exists(isolatedFolder)) Directory.CreateDirectory(isolatedFolder);
+        File.Copy(legacyPath, isolatedPath, false);
+        Debug.Log("CorpseTracker: dados antigos importados para " + currentModePrefix + " slot " + currentSlot + ".");
     }
 
     private void SaveData()
     {
+        if (currentSlot < 0) return;
         try
         {
             using (StreamWriter sw = new StreamWriter(GetSaveFilePath()))
@@ -282,7 +295,10 @@ public class CorpseTracker : MonoBehaviour
                 }
             }
         }
-        catch { }
+        catch (Exception e)
+        {
+            Debug.LogError("CorpseTracker: falha ao salvar dados: " + e.Message);
+        }
     }
 
     private void LoadData()
@@ -290,6 +306,7 @@ public class CorpseTracker : MonoBehaviour
         try
         {
             string path = GetSaveFilePath();
+            MigrateLegacyDataIfNeeded(path);
             if (File.Exists(path))
             {
                 extinctionCounters.Clear();
@@ -319,8 +336,45 @@ public class CorpseTracker : MonoBehaviour
                 }
             }
         }
-        catch { totalKills = 0; }
+        catch (Exception e)
+        {
+            SaveSystem.PreserveCorruptFile(GetSaveFilePath());
+            totalKills = 0;
+            trackingLevel = 0;
+            _lastDayReduced = 0;
+            extinctionCounters.Clear();
+            Debug.LogError("CorpseTracker: falha ao carregar dados; estado reiniciado com segurança: " + e.Message);
+        }
         UpdateLevels();
+    }
+
+    [HarmonyPatch(typeof(AI), "OnDie")]
+    class Patch_AI_OnDie
+    {
+        static void Postfix(AI __instance)
+        {
+            if (__instance == null || Instance == null || Player.Get() == null) return;
+            int id = __instance.gameObject.GetInstanceID();
+            if (countedAIs.Contains(id)) return;
+
+            DamageInfo lastDamage = __instance.m_LastDamageInfo;
+            GameObject damager = lastDamage != null ? lastDamage.m_Damager : null;
+            Player player = Player.Get();
+            bool killedByPlayer = damager != null &&
+                (damager == player.gameObject || damager.transform.IsChildOf(player.transform));
+            if (!killedByPlayer) return;
+
+            countedAIs.Add(id);
+            Instance.totalKills++;
+            string speciesRaw = __instance.m_ID.ToString();
+            if (speciesRaw != "None")
+            {
+                if (!Instance.extinctionCounters.ContainsKey(speciesRaw)) Instance.extinctionCounters[speciesRaw] = 0;
+                Instance.extinctionCounters[speciesRaw]++;
+            }
+            Instance.UpdateLevels();
+            Debug.Log("CorpseTracker: morte confirmada do jogador: " + speciesRaw + ".");
+        }
     }
 
     [HarmonyPatch(typeof(DeadBody), "OnEnable")]
@@ -330,31 +384,34 @@ public class CorpseTracker : MonoBehaviour
         {
             if (__instance == null || Instance == null) return;
 
-            Instance.totalKills++;
-            // EXTRAER EL NOMBRE DEL ENUM DE FORMA SEGURA
-            string speciesRaw = __instance.m_AIID.ToString();
-
-            if (speciesRaw != "None")
-            {
-                if (!Instance.extinctionCounters.ContainsKey(speciesRaw))
-                    Instance.extinctionCounters[speciesRaw] = 0;
-
-                Instance.extinctionCounters[speciesRaw]++;
-            }
-
             if (!trackedCorpses.Contains(__instance.gameObject))
                 trackedCorpses.Add(__instance.gameObject);
-
-            Instance.UpdateLevels();
         }
     }
 
-    public void ResetAndLoad() { StopAcechar(); trackedCorpses.Clear(); LoadData(); }
-
-    private bool IsAchievementUnlocked(string id)
+    public void ConfigureSaveSlot(int slot, string modePrefix)
     {
-        if (AchievementsMod.Instance == null) return false;
-        return AchievementsMod.Instance.AllAchievements.Any(a => a.ID == id && a.Unlocked);
+        currentSlot = slot;
+        currentModePrefix = modePrefix;
+        StopAcechar();
+        trackedCorpses.Clear();
+        countedAIs.Clear();
+        totalKills = 0;
+        trackingLevel = 0;
+        _lastDayReduced = 0;
+        extinctionCounters.Clear();
+        LoadData();
+        Debug.Log("CorpseTracker: save isolado configurado para " + modePrefix + " slot " + slot + ".");
+    }
+
+    void OnDisable()
+    {
+        StopAcechar();
+        trackedCorpses.Clear();
+        countedAIs.Clear();
+        if (_breezeTexture != null) Destroy(_breezeTexture);
+        _breezeTexture = null;
+        if (Instance == this) Instance = null;
     }
 
     void OnGUI()
@@ -368,7 +425,7 @@ public class CorpseTracker : MonoBehaviour
             statusStyle.normal.textColor = Color.red;
             GUI.Label(new Rect(0, (Screen.height / 2) + 150, Screen.width, 50), "• HUNTING •", statusStyle);
 
-            bool isApex = IsAchievementUnlocked("APEX_PREDATOR");
+            bool isApex = totalKills >= 1000;
             foreach (AI animal in _nearbyAnimals)
             {
                 if (animal == null || animal.IsDead()) continue;

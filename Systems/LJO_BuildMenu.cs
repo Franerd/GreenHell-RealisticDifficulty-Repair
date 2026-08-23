@@ -9,6 +9,7 @@ using UnityEngine;
 
 public class LJO_BuildMenu : MonoBehaviour
 {
+    public static bool IsMenuOpen { get; private set; }
     // =====================================================
     // EL MEGÁFONO (EVENTO)
     // Otros scripts se suscribirán a esto para saber qué construir
@@ -103,6 +104,7 @@ public class LJO_BuildMenu : MonoBehaviour
     private void ToggleMenu()
     {
         isMenuOpen = !isMenuOpen;
+        IsMenuOpen = isMenuOpen;
         selectedCategory = null;
 
         Player p = Player.Get();
@@ -130,6 +132,11 @@ public class LJO_BuildMenu : MonoBehaviour
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
         }
+    }
+
+    void OnDisable()
+    {
+        IsMenuOpen = false;
     }
 
     private void EnsureMenuCursor()

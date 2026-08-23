@@ -14,7 +14,6 @@ public class RealisticDifficulty : Mod
     public Ambushes ambushFeature = new Ambushes();
     public Survival survivalFeature = new Survival();
     public SaveSystem saveSystem;
-    public AchievementsMod achSystem = new AchievementsMod();
 
     [Serializable]
     public class SaveData
@@ -25,14 +24,12 @@ public class RealisticDifficulty : Mod
 
         //private RealTimeMap mapFeature;
 
-        // Contador de Animales (para logros y habilidades)
+        // Contador de animales para habilidades de caza
         public int totalAnimalsKilled = 0;
 
-        // Registro de celdas exploradas (para logros)
-        public List<string> discoveredCells = new List<string>();
         public List<string> villagesVisited = new List<string>();
 
-        // Registro de albinos encontrados (para logros)
+        // Registro de albinos encontrados por save
         public List<string> albinosFound = new List<string>();
 
         // --- NUEVA DATA PARA LJO_WATERPIPING ---
@@ -58,6 +55,11 @@ public class RealisticDifficulty : Mod
 
     public SaveData sessionData = new SaveData();
     private int currentSlot = -1;
+    private string currentModePrefix = "SP";
+    private string currentSaveName = null;
+    private float nextSaveIdentityCheck = 0f;
+    private bool saveIdentityWarningLogged = false;
+    private BodilyNeedsSystem bodilyNeedsSystem;
 
     //private RealTimeMap mapFeature;
 
@@ -66,7 +68,6 @@ public class RealisticDifficulty : Mod
         Instance = this;
         NormalizeSessionData();
         saveSystem = new SaveSystem();
-        achSystem.Initialize(this.gameObject);
 
         // Registrar el sistema de creación de emboscadas dinámicas
         /*if (this.gameObject.GetComponent<AmbushCreator>() == null)
@@ -100,7 +101,7 @@ public class RealisticDifficulty : Mod
         }
 
         // Sistema de Necesidades
-        BodilyNeedsSystem.Initialize(this.gameObject);
+        bodilyNeedsSystem = BodilyNeedsSystem.Initialize(this.gameObject);
 
         // Añadir el rastreador de cadáveres
         if (this.gameObject.GetComponent<CorpseTracker>() == null)
@@ -118,15 +119,67 @@ public class RealisticDifficulty : Mod
 
     public void OnReadSaveSlot(int slotIndex)
     {
+        string modePrefix;
+        int detectedSlot;
+        string saveName;
+        if (TryGetActiveSaveIdentity(out modePrefix, out detectedSlot, out saveName))
+        {
+            ConfigureActiveSave(detectedSlot, modePrefix, saveName);
+        }
+        else
+        {
+            ConfigureActiveSave(slotIndex, SaveSystem.GetCurrentModePrefix(), "callback-slot-" + slotIndex);
+        }
+    }
+
+    private bool TryGetActiveSaveIdentity(out string modePrefix, out int slot, out string saveName)
+    {
+        modePrefix = null;
+        slot = -1;
+        saveName = SaveGame.s_MainSaveName;
+        if (string.IsNullOrEmpty(saveName)) return false;
+
+        string name = System.IO.Path.GetFileNameWithoutExtension(saveName);
+        string digits;
+        if (name.StartsWith(SaveGame.SP_SLOT_NAME, StringComparison.OrdinalIgnoreCase))
+        {
+            modePrefix = "SP";
+            digits = name.Substring(SaveGame.SP_SLOT_NAME.Length);
+        }
+        else if (name.StartsWith(SaveGame.MP_SLOT_NAME, StringComparison.OrdinalIgnoreCase))
+        {
+            modePrefix = "MP";
+            digits = name.Substring(SaveGame.MP_SLOT_NAME.Length);
+        }
+        else
+        {
+            return false;
+        }
+
+        return int.TryParse(digits, out slot) && slot >= 0;
+    }
+
+    private void ConfigureActiveSave(int slotIndex, string modePrefix, string saveName)
+    {
+        if (currentSlot == slotIndex && currentModePrefix == modePrefix && currentSaveName == saveName) return;
+
         currentSlot = slotIndex;
-        sessionData = saveSystem.Load<SaveData>(slotIndex);
+        currentModePrefix = modePrefix;
+        currentSaveName = saveName;
+        saveIdentityWarningLogged = false;
+        sessionData = saveSystem.Load<SaveData>(slotIndex, modePrefix);
         NormalizeSessionData();
+
+        if (bodilyNeedsSystem != null)
+        {
+            bodilyNeedsSystem.ConfigureSaveSlot(slotIndex, modePrefix);
+        }
 
         // RESETEAR EL TRACKER DE CADÁVERES AQUÍ
         CorpseTracker tracker = this.gameObject.GetComponent<CorpseTracker>();
         if (tracker != null)
         {
-            tracker.ResetAndLoad();
+            tracker.ConfigureSaveSlot(slotIndex, modePrefix);
         }
 
         // --- RECARGAR CAÑERÍAS GUARDADAS ---
@@ -144,6 +197,7 @@ public class RealisticDifficulty : Mod
 
 
         if (ambushFeature != null) ambushFeature.Reset();
+        Debug.Log("RealisticMod: save ativo configurado: " + modePrefix + " slot " + slotIndex + " (" + saveName + ").");
     }
 
     private void ReloadEngineeringDelayed()
@@ -164,7 +218,6 @@ public class RealisticDifficulty : Mod
     private void NormalizeSessionData()
     {
         if (sessionData == null) sessionData = new SaveData();
-        if (sessionData.discoveredCells == null) sessionData.discoveredCells = new List<string>();
         if (sessionData.villagesVisited == null) sessionData.villagesVisited = new List<string>();
         if (sessionData.albinosFound == null) sessionData.albinosFound = new List<string>();
         if (sessionData.activePipes == null) sessionData.activePipes = new List<SaveData.AqueductData>();
@@ -175,7 +228,24 @@ public class RealisticDifficulty : Mod
     {
         if (Player.Get() == null) return;
 
-         // F1: Debug de Coordenadas (Muestra Vector3 y GPS para usar en el Creador o F3)
+        if (Time.unscaledTime >= nextSaveIdentityCheck)
+        {
+            nextSaveIdentityCheck = Time.unscaledTime + 1f;
+            string modePrefix;
+            int slot;
+            string saveName;
+            if (TryGetActiveSaveIdentity(out modePrefix, out slot, out saveName))
+            {
+                ConfigureActiveSave(slot, modePrefix, saveName);
+            }
+            else if (!saveIdentityWarningLogged)
+            {
+                saveIdentityWarningLogged = true;
+                Debug.LogWarning("RealisticMod: save ativo ainda não identificado; persistência aguardando SPSlot/MPSlot.");
+            }
+        }
+
+        // F4: diagnóstico de coordenadas; apenas registra posição e GPS no log.
         if (UnityEngine.Input.GetKeyDown(KeyCode.F4))
         {
             Vector3 p = Player.Get().transform.position;
@@ -184,71 +254,11 @@ public class RealisticDifficulty : Mod
             Debug.Log($"COORDENADA GPS {lat}W {lon}S: new Vector3({p.x:F2}f, {p.y:F2}f, {p.z:F2}f)");
         }
 
-        // F2: Restauración Total (HP, Nutrición, Energía y Limpieza al 100%)
-        if (UnityEngine.Input.GetKeyDown(KeyCode.F5))
-        {
-            PlayerConditionModule cond = PlayerConditionModule.Get();
-            if (cond != null)
-            {
-                cond.m_HP = cond.GetMaxHP();
-                cond.m_Energy = cond.GetMaxEnergy();
-                cond.m_Hydration = cond.GetMaxHydration();
-                cond.m_NutritionCarbo = cond.GetMaxNutritionCarbo();
-                cond.m_NutritionFat = cond.GetMaxNutritionFat();
-                cond.m_NutritionProteins = cond.GetMaxNutritionProtein();
-                cond.m_Stamina = cond.GetMaxStamina();
-                cond.m_Dirtiness = 0f; // Limpia la mugre de las manos
-
-                Debug.Log("RealisticMod: [Debug] Estadísticas restauradas al máximo.");
-            }
-        }
-
-        // F8: Spawn Grappling Hook (Corregido)
-        if (UnityEngine.Input.GetKeyDown(KeyCode.F8))
-        {
-            if (Player.Get() != null)
-            {
-                // Cambiamos 'GameObject' por 'Item' porque ItemsManager devuelve el componente directamente
-                Item item = ItemsManager.Get().CreateItem(Enums.ItemID.grappling_hook_gun, true, Vector3.zero, Quaternion.identity);
-
-                if (item != null)
-                {
-                // Si la mochila está llena, usamos item.gameObject para moverlo al mundo
-                item.gameObject.transform.position = Player.Get().transform.position + Player.Get().transform.forward;
-                Debug.Log("RealisticMod: Mochila llena, Grappling Hook soltado en el suelo.");
-                }
-            }
-            Debug.Log("RealisticMod: [Debug] F8 ejecutado: Grappling Hook entregado.");
-        }
-
         // Ejecución de features de estrés y supervivencia
         decayFeature.UpdateStress(Player.Get().transform.position);
         ambushFeature.Check(decayFeature);
         survivalFeature.Update(ref sessionData.secondsStarving, currentSlot);
 
-        // Exploración
-        TrackExploration();
-    }
-
-    private void TrackExploration()
-    {
-        if (Player.Get() == null) return;
-
-        int lat, lon;
-        Player.Get().GetGPSCoordinates(out lat, out lon);
-        string cellID = $"{lat}W{lon}S";
-
-        // Si es una celda nueva que nunca ha pisado en este slot
-        if (!sessionData.discoveredCells.Contains(cellID))
-        {
-            sessionData.discoveredCells.Add(cellID);
-
-            // Al explorar 560 celdas, otorgar el logro.
-             if (sessionData.discoveredCells.Count == 560)
-            {
-                achSystem.Unlock("JUNGLE_EXPLORER");
-            }
-        }
     }
 
     void OnGUI()
@@ -274,8 +284,13 @@ public class RealisticDifficulty : Mod
     public void OnSave()
     {
         NormalizeSessionData();
-        saveSystem.Save(currentSlot, sessionData);
+        saveSystem.Save(currentSlot, currentModePrefix, sessionData);
+        if (bodilyNeedsSystem != null) bodilyNeedsSystem.OnSave();
     }
 
-    public void OnSaveAndQuit() => saveSystem.Save(currentSlot, sessionData);
+    public void OnSaveAndQuit()
+    {
+        saveSystem.Save(currentSlot, currentModePrefix, sessionData);
+        if (bodilyNeedsSystem != null) bodilyNeedsSystem.OnSave();
+    }
 }

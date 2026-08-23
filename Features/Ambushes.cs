@@ -31,11 +31,9 @@ public class Ambushes
     #region Ejecutar Ambushes desde Config
     private void ExecuteAmbushesFromConfig()
     {
-        // Obtener logro de SpawnPoint
         ExecuteSpawnPoint();
         ExecuteSpawnPointCave();
 
-        // Spawnear logro No Loose Ends
         ExecuteNoLooseEnds();
 
         // Waraha Villages
@@ -151,8 +149,8 @@ public class Ambushes
 
 
 
-        // =============== Logros de Descubrimiento de Mapa =============== //
-        #region Logros Descubrimiento de Animales Raros
+        // =============== Eventos de descubrimiento de mapa =============== //
+        #region Descubrimiento de Animales Raros
         // Caimanes Albinos
         ExecuteLegendaryAlbinos();
 
@@ -160,7 +158,7 @@ public class Ambushes
         ExecuteBlackPantherNight();
         #endregion
 
-        #region Logros Exploración
+        #region Eventos de Exploración
         // Descubrimiento de la Drug Facility
         ExploreDrugFacility();
 
@@ -236,8 +234,6 @@ public class Ambushes
             SpawnGroup(AI.AIID.Jaguar, 1, 4f);
         }
 
-        // DISPARAR EL LOGRO CON RETRASO DE 15 SEGUNDOS
-        //RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("AMBUSH_SPAWNPOINT", 15f));
 
         Debug.Log("RealisticMod: [Special] Emboscada 45W-30S ejecutada.");
     }
@@ -248,10 +244,10 @@ public class Ambushes
 
 
     // ====================== Emboscadas pre-creadas para aldeas u otros eventos especiales ==================
-    #region Creacion de Emboscadas Predefinidas para Logros y Eventos
+    #region Creacion de Emboscadas Predefinidas y Eventos
 
     // ====================== Spawn Point ==================
-    #region Logros SpawnPoint
+    #region Eventos SpawnPoint
     private void ExecuteSpawnPoint()
     {
         int lat, lon; Player.Get().GetGPSCoordinates(out lat, out lon);
@@ -270,7 +266,6 @@ public class Ambushes
 
             // Lanzamos la secuencia con el delay de 10 segundos
             RealisticDifficulty.Instance.StartCoroutine(DelayedSpawnPointSequence(10f));
-            RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("STARTTHEGAME", 10f));
 
         }
     }
@@ -328,7 +323,6 @@ public class Ambushes
 
         if (enZonaActivacion)
         {
-            RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("TIEUPLOOSEENDS", 5f));
         }
     }
     #endregion
@@ -371,7 +365,6 @@ public class Ambushes
 
             triggeredCells.Add("WARAHA_NORTH_VILLAGE");
             CheckWarahaNightmareProgression("WARAHA_NORTH"); 
-            AchievementsMod.Instance.Unlock("WARAHANORTHVILLAGE");
             Debug.Log("RealisticMod: [INI] 'Waraha North Village' activada en coordenadas fijas.");
         }
     }
@@ -412,7 +405,6 @@ public class Ambushes
 
             triggeredCells.Add("WARAHASOUTHVILLAGE40W48S");
             CheckWarahaNightmareProgression("WARAHA_SOUTH");
-            AchievementsMod.Instance.Unlock("WARAHASOUTHVILLAGE");
             Debug.Log("RealisticMod: [INI] 'WarahaSouthVillage40W48S' activada en coordenadas fijas.");
         }
     }
@@ -489,7 +481,6 @@ public class Ambushes
 
             triggeredCells.Add("WARAHAWESTVILLAGE48W33S");
             CheckWarahaNightmareProgression("WARAHA_WEST");
-            AchievementsMod.Instance.Unlock("WARAHAWESTVILLAGE");
             Debug.Log("RealisticMod: [INI] 'WarahaWestVillage48W33S' activada en coordenadas fijas.");
         }
     }
@@ -540,7 +531,6 @@ public class Ambushes
 
             triggeredCells.Add("WARAHAEASTVILLAGE36W39S");
             CheckWarahaNightmareProgression("WARAHA_EAST");
-            AchievementsMod.Instance.Unlock("WARAHAEASTVILLAGE");
             Debug.Log("RealisticMod: [INI] 'WarahaEastVillage36W39S' activada en coordenadas fijas.");
         }
     }
@@ -552,11 +542,6 @@ public class Ambushes
         {
             RealisticDifficulty.Instance.sessionData.villagesVisited.Add(villageId);
 
-            // 2. Si ya visitó las 4 aldeas, desbloquear logro global
-            if (RealisticDifficulty.Instance.sessionData.villagesVisited.Count >= 4)
-            {
-                AchievementsMod.Instance.Unlock("WARAHADESTRUCTOR");
-            }
         }
     }
     #endregion
@@ -1649,7 +1634,6 @@ public class Ambushes
             SpawnEnPoint(AI.AIID.Jaguar, new Vector3(1033.723f, 152.6356f, 1622.719f));
 
             triggeredCells.Add("TRESTRISTESTIGRES32W20S");
-            RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("TresTristesTigres", 10f));
             Debug.Log("RealisticMod: [INI] 'TresTristesTigres32w20s' activada en coordenadas fijas.");
         }
     }
@@ -2727,7 +2711,7 @@ public class Ambushes
 
 
     // ====================== Descubrimiento de Mapa ================== 
-    #region Logros de Descubrimiento de Mapa
+    #region Eventos de Descubrimiento de Mapa
     private void ExecuteLegendaryAlbinos()
     {
         int lat, lon; Player.Get().GetGPSCoordinates(out lat, out lon);
@@ -2746,29 +2730,17 @@ public class Ambushes
             if (!RealisticDifficulty.Instance.sessionData.albinosFound.Contains(id))
             {
                 RealisticDifficulty.Instance.sessionData.albinosFound.Add(id);
-                // Si ya tiene los 2 registrados en este slot, soltamos el logro global
-                if (RealisticDifficulty.Instance.sessionData.albinosFound.Count >= 2)
-                {
-                    AchievementsMod.Instance.Unlock("AlbinoCaiman");
-                }
             }
 
             // 2. Lógica de Spawns (Se repite siempre que el jugador vuelva a la celda)
             if (!triggeredCells.Contains(id))
             {
-                // ¿Tiene el logro global desbloqueado?
-                bool yaTieneLogro = AchievementsMod.Instance.AllAchievements.Any(a => a.ID == "AlbinoCaiman" && a.Unlocked);
-
                 if (caiman1)
                 {
                     // --- SPAWNS PARA 55W 27S ---
 
-                    // Solo spawnear al Albino si NO tiene el logro todavía
-                    if (!yaTieneLogro)
-                    {
-                        TriggerVillageWarning("The Great White Caiman has appeared...");
-                        SpawnEnPoint(AI.AIID.AlbinoCaiman, new Vector3(101.5051f, 88.15948f, 1375.046f));
-                    }
+                    TriggerVillageWarning("The Great White Caiman has appeared...");
+                    SpawnEnPoint(AI.AIID.AlbinoCaiman, new Vector3(101.5051f, 88.15948f, 1375.046f));
 
                     // Acompañantes (Aparecen SIEMPRE)
                     SpawnEnPoint(AI.AIID.BrasilianWanderingSpider, new Vector3(104.5863f, 88.72745f, 1375.192f));
@@ -2781,11 +2753,8 @@ public class Ambushes
                 else if (caiman2)
                 {
                     // --- SPAWNS PARA LA SEGUNDA UBICACIÓN ---
-                    if (!yaTieneLogro)
-                    {
-                        TriggerVillageWarning("The Great White Caiman has appeared...");
-                        SpawnEnPoint(AI.AIID.AlbinoCaiman, new Vector3(883.9183f, 91.85196f, 867.6784f));
-                    }
+                    TriggerVillageWarning("The Great White Caiman has appeared...");
+                    SpawnEnPoint(AI.AIID.AlbinoCaiman, new Vector3(883.9183f, 91.85196f, 867.6784f));
 
 
                     // BlackCaimans
@@ -2829,7 +2798,6 @@ public class Ambushes
             triggeredCells.Add("DRUGFACILITY");
 
             // Lanzamos la secuencia con el delay de 10 segundos
-            RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("DrugFactory", 3f));
 
         }
     }
@@ -2843,7 +2811,6 @@ public class Ambushes
         if (enZona && !triggeredCells.Contains("THE_NEW_WORLD"))
         {
             triggeredCells.Add("THE_NEW_WORLD");
-            RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("TheNewWorld", 3f));
         }
     }
 
@@ -2856,7 +2823,6 @@ public class Ambushes
         if (enZona && !triggeredCells.Contains("THE_UNDER_WORLD"))
         {
             triggeredCells.Add("THE_UNDER_WORLD");
-            RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("TheUnderWorld", 3f));
         }
     }
 
@@ -2870,7 +2836,6 @@ public class Ambushes
         if (enZona && !triggeredCells.Contains("NOWHERE_LEFT_TO_RUN"))
         {
             triggeredCells.Add("NOWHERE_LEFT_TO_RUN");
-            RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("NowhereLeftToRun", 4f));
         }
     }
 
@@ -2883,7 +2848,6 @@ public class Ambushes
         if (dist < 3f && !triggeredCells.Contains("FAITH_JUMP")) // 3 metros de margen
         {
             triggeredCells.Add("FAITH_JUMP");
-            RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("FaithJump", 2f));
         }
     }
 
@@ -2896,7 +2860,6 @@ public class Ambushes
         if (dist < 3f && !triggeredCells.Contains("THREE_LITTLE_THUGS"))
         {
             triggeredCells.Add("THREE_LITTLE_THUGS");
-            RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("ThreeLittleThugs", 3f));
         }
     }
 
@@ -2909,7 +2872,6 @@ public class Ambushes
         if (enZona && !triggeredCells.Contains("BAMBOO_BRIDGE"))
         {
             triggeredCells.Add("BAMBOO_BRIDGE");
-            RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("BambooBridge", 6f));
         }
     }
 
@@ -2923,7 +2885,6 @@ public class Ambushes
             triggeredCells.Add("BLACK_PANTHER_NIGHT");
             SpawnEnPoint(AI.AIID.BlackPanther, new Vector3(1012.274f, 144.6496f, 1281.376f));
 
-            RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("BlackPanther", 5f));
         }
     }
 
@@ -2938,8 +2899,6 @@ public class Ambushes
             TriggerVillageWarning("JUMP. JUMP. JUMP. JUMP. JUMP. JUMP. JUMP");
 
             triggeredCells.Add("MATTHEW_4_5");
-            // Asumiendo que "Matthew45" es el ID del logro en tu AchievementsMod
-            RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("Matthew45", 15f));
             Debug.Log("RealisticMod: Player is being tempted by the Devil at Matthew 4:5 point.");
         }
     }
@@ -2955,8 +2914,6 @@ public class Ambushes
             TriggerVillageWarning("You matter.");
 
             triggeredCells.Add("Thumbnail");
-            // Asumiendo que "Matthew45" es el ID del logro en tu AchievementsMod
-            RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("ThumbnailFinder", 1f));
             Debug.Log("RealisticMod: Player is being tempted by the Devil at Matthew 4:5 point.");
         }
     }
@@ -2966,18 +2923,6 @@ public class Ambushes
 
     // ====================== Funciones de Ambushes ====================== //
     #region Funciones de Ambushes
-    private IEnumerator DelayedAmbushAchievement(string achievementID, float delay)
-    {
-        yield return new WaitForSeconds(delay);
-
-        if (AchievementsMod.Instance != null)
-        {
-            // Desbloquea el logro que le pases por parámetro
-            AchievementsMod.Instance.Unlock(achievementID);
-            Debug.Log($"RealisticMod: Logro {achievementID} desbloqueado tras {delay}s.");
-        }
-    }
-
     private IEnumerator DelayedSpawnPointSequence(float delay)
     {
         // Esperamos los 10 segundos
@@ -2989,9 +2934,6 @@ public class Ambushes
         // Spawn del Caimán Negro
         SpawnEnPoint(AI.AIID.BlackCaiman, new Vector3(509.9064f, 96.88165f, 1197.183f));
 
-        // Desbloqueamos el logro (usando tu sistema de delay anterior de 5s adicionales si quieres, 
-        // o puedes ponerlo directo aquí quitando el StartCoroutine interno)
-        RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("STARTTHEGAME", 5f));
 
         Debug.Log("RealisticMod: Secuencia SpawnPoint ejecutada tras " + delay + "s de retraso.");
     }
@@ -3010,7 +2952,6 @@ public class Ambushes
         {
             spearmanCount = Random.Range(2, 4);
             jaguarCount = (Random.value < 0.3f) ? 1 : 0;
-            if (AchievementsMod.Instance != null) AchievementsMod.Instance.Unlock("AMBUSH_200");
         }
         else if (count == 100)
         {
@@ -3029,7 +2970,6 @@ public class Ambushes
             cocodriloCount = (Random.value < (0.02f + (multiplier / 500f))) ? 1 : 0;
         }
 
-        CheckCountAchievements(count);
         ExecuteTacticalAmbush(spearmanCount, thugCount, jaguarCount, pumaCount, cocodriloCount);
     }
 
@@ -3039,19 +2979,6 @@ public class Ambushes
     {
         RealisticDifficulty.Instance.sessionData.ambushesSurvived++;
         TriggerTacticLegendary();
-        if (AchievementsMod.Instance != null) AchievementsMod.Instance.Unlock("AMBUSH_LEGENDARY");
-    }
-
-    private void CheckCountAchievements(int c)
-    {
-        if (AchievementsMod.Instance == null) return;
-        if (c == 1) AchievementsMod.Instance.Unlock("AMBUSH_1");
-        if (c == 5) AchievementsMod.Instance.Unlock("AMBUSH_5");
-        if (c == 10) AchievementsMod.Instance.Unlock("AMBUSH_10");
-        if (c == 20) AchievementsMod.Instance.Unlock("AMBUSH_20");
-        if (c == 50) AchievementsMod.Instance.Unlock("AMBUSH_50");
-        if (c == 100) AchievementsMod.Instance.Unlock("AMBUSH_100");
-        if (c == 101) AchievementsMod.Instance.Unlock("AMBUSH_101");
     }
 
     private void ExecuteTacticalAmbush(int s, int t, int j, int p, int c)
@@ -3091,8 +3018,6 @@ public class Ambushes
             if (j > 0) SpawnGroup(AI.AIID.Jaguar, j, 28f);
         }));
 
-        // DISPARAR EL LOGRO CON RETRASO DE 10 SEGUNDOS
-        RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("AMBUSH_DISTRACTION", 10f));
     }
 
     private void TriggerTacticSilent(int s, int t)
@@ -3104,8 +3029,6 @@ public class Ambushes
             SpawnGroup(AI.AIID.Jaguar, 1, 31f, Vector3.forward);
         }
 
-        // DISPARAR EL LOGRO CON RETRASO DE 10 SEGUNDOS
-        RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("AMBUSH_SILENT", 10f));
     }
 
     private void TriggerTacticAquatic()
@@ -3125,8 +3048,6 @@ public class Ambushes
         SpawnEnPoint(AI.AIID.Jaguar, Player.Get().transform.position + Vector3.left * 18f);
         SpawnEnPoint(AI.AIID.AlbinoCaiman, Player.Get().transform.position + Vector3.right * 15f);
 
-        // DISPARAR EL LOGRO CON RETRASO DE 10 SEGUNDOS
-        RealisticDifficulty.Instance.StartCoroutine(DelayedAmbushAchievement("AMBUSH_LEGENDARY", 10f));
     }
     #endregion
 

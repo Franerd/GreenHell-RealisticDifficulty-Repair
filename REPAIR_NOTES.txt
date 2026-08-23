@@ -1,4 +1,4 @@
-Leuan's Difficulty - Unofficial Repair Test 20
+Leuan's Difficulty - Unofficial Repair Test 22
 
 Original concept and source code: Leuan
 Compatibility repair: FraNerd / Sárvok
@@ -6,6 +6,116 @@ Compatibility repair: FraNerd / Sárvok
 Purpose
 This build is a diagnostic compatibility repair. It is not an official update
 and should not be published as a replacement for the author's release.
+
+Changes in test22
+- Removed the complete custom achievement engine, global achievement save,
+  notification interface, filters, localization and inactive Steam bridge.
+- Removed achievement unlock calls from exploration, starvation, bodily needs,
+  rare encounters, villages and ambush progression.
+- Decoupled hunting abilities from achievement flags. Hunting progression now
+  uses persistent kill totals directly, preserving the useful gameplay system.
+- Preserved rare-animal encounters using per-save and per-session state instead
+  of a global achievement flag.
+- Freed the L and I keys previously reserved by the achievement interface; I
+  remains the context-sensitive removal key for engineering constructions.
+
+Changes in test22.1
+- Removed the F5 full-stat restoration shortcut.
+- Removed the F8 Grappling Hook creation shortcut.
+- Retained F4 as a read-only coordinate diagnostic that only writes to the log.
+
+Changes in test23
+- Separated the main mod state by SP/MP mode and complete numeric save slot.
+- Separated bodily needs and drains by SP/MP mode and save slot.
+- Added pee and poop urge values to the per-save necessities data.
+- Separated hunting and population tracking into dedicated per-save files,
+  eliminating collisions with other INI data and fixing multi-digit slots.
+- Added guarded JSON loading with safe defaults and timestamped preservation of
+  invalid files for diagnosis.
+- Replaced silent tracker persistence failures with explicit error logging and
+  consistent state reset.
+- Intentionally left legacy shared files untouched instead of guessing whether
+  they belong to single-player or multiplayer.
+
+Changes in test23.1
+- Replaced reliance on the unused OnReadSaveSlot callback with direct polling
+  of Green Hell's authoritative SaveGame.s_MainSaveName value.
+- Parses complete SPSlot and MPSlot numbers after the player enters the world.
+- Detects a save change once per second and reconfigures persistence only when
+  the active save identity actually changes.
+- Added explicit success and waiting diagnostics for active-save detection.
+
+Changes in test23.2
+- Added a one-time, non-destructive migration of hunting and extinction data
+  from the matching legacy SPSlotN.ini or MPSlotN.ini file.
+- Migration runs only when the new isolated tracker file does not yet exist,
+  so current per-save progress is never overwritten.
+
+Changes in test24
+- Fixed safe defecation near a drain so the urge is reset and saved before the
+  action ends.
+- Made X cancellation reachable during urination and restored the exact camera
+  pitch that the player had before starting the action.
+- Added shared action cleanup that stops particles, clears blackout, restores
+  camera state and unlocks controls if the component is disabled mid-action.
+- Ignored physiological and drain hotkeys while the LJO menu or a native game
+  menu exposes the cursor.
+- Corrected the startup probability description to the actual 5% night and 1%
+  day event chances, and added completion/cancellation diagnostics.
+- Stopped issuing invalid WWW requests for absent optional pee.wav and poop.wav
+  files, eliminating the recurring 404 warnings while retaining audio support
+  if those files are added to Green Hell's StreamingAssets/Sounds directory.
+
+Changes in test24.1
+- Added compact always-visible urine and defecation bars during normal gameplay.
+- Added orange warning and red critical states while keeping low values subtle.
+- Hid the bars during menus, inventory/pause cursor states and blackouts.
+- Reused the bar GUI style instead of allocating two new styles every frame.
+- Saved bodily-needs data immediately after completed urination and after both
+  safe and normal defecation paths.
+
+Changes in test25
+- Replaced unconditional urine and defecation growth with metabolic activation
+  after Green Hell confirms a drink or meal through EatingController.
+- Drinking activates gradual urine production for 30 minutes; eating activates
+  gradual defecation production for 60 minutes.
+- Repeated consumption refreshes the corresponding period instead of adding
+  immediate urge points or stacking an unlimited duration.
+- Persisted both remaining production periods in the isolated necessities file
+  and added explicit consumption diagnostics for test verification.
+
+Changes in test25.1
+- Refined urine and defecation bars toward Green Hell's native condition HUD
+  with compact dark tracks, thin outlines and white normal-state fill.
+- Changed both bars to a red warning state at 60% and a deeper critical red at
+  85%, retaining clear labels and right-aligned percentages.
+
+Changes in test26
+- Moved kill progression from DeadBody.OnEnable to AI.OnDie and required the
+  final damage source to belong to the local player.
+- Left DeadBody.OnEnable responsible only for visual corpse trails, preventing
+  reactivation from incrementing kill or population counters repeatedly.
+- Removed the 0.01 artificial damage previously used to alert nearby animals.
+- Removed automatic player rotation/aim assistance from the apex hunting tier.
+- Stopped recursively changing animal hierarchy layers during tracking.
+- Replaced unmanaged renderer.material instances with cached temporary glow
+  materials that are restored and destroyed when tracking ends.
+- Removed dead, missing or out-of-range animals from runtime tracking and added
+  complete cleanup when the component is disabled.
+
+Changes in test26.1
+- Restored the intentional AI alert stimulus as one anonymous 0.01 damage pulse
+  only when an animal first enters the 8 m alert state.
+- Removed player attribution and continuous 0.4-second reapplication, retaining
+  the custom flee/alert behavior without contaminating kill ownership.
+- Kept automatic player aim rotation removed.
+
+Changes in test26.2
+- Prevented bodily-needs bars from drawing before a save session is configured.
+- Hid the bars immediately when Green Hell activates a main-menu screen and
+  cleared the gameplay-session flag when the player object disappears.
+- Reduced outline, track, fill and text opacity to better match the native
+  health/stamina HUD while retaining red warning states above 60%.
 
 Changes in test1
 - Removed the unused System.Media import from Ambushes.
@@ -185,5 +295,5 @@ Test order
 3. If it starts, open F10 and look for "RealisticMod: Ejecutado Correctamente".
 
 Known temporary limitation
-Steam achievement synchronization and the Windows notification sound are
-disabled in this test build. The mod's custom achievement system remains.
+The custom achievement system and Steam synchronization are intentionally not
+part of this continuation build.
